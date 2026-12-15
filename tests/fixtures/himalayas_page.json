@@ -1,7 +1,7 @@
 {"jobs":[
  {"title":"Senior ML Engineer, Decisioning","companyName":"Acme","guid":"https://himalayas.app/companies/acme/jobs/ml","applicationLink":"https://himalayas.app/apply/1",
   "description":"<p>Build <b>bandit</b> and reinforcement learning systems in Python.</p>","minSalary":120000,"maxSalary":150000,"currency":"USD","salaryPeriod":"annual",
-  "seniority":["Senior"],"locationRestrictions":["India","Brazil"],"pubDate":1760000000},
+  "seniority":["Senior"],"locationRestrictions":["India","Brazil"],"pubDate":1760000000,"expiryDate":1765000000},
  {"title":"Junior Data Analyst","companyName":"Beta","guid":"g2","applicationLink":"https://himalayas.app/apply/2","description":"<p>SQL</p>",
   "locationRestrictions":[],"pubDate":1760000100},
  {"title":"US-only ML Engineer","companyName":"Gamma","guid":"g3","applicationLink":"https://himalayas.app/apply/3","description":"<p>pytorch</p>",

@@ -40,7 +40,8 @@ on it.
 python3 -m venv .venv && . .venv/bin/activate
 pip install -e ".[dev]"
 cp config.example.toml config.toml   # edit filters and weights
-jobradar fetch himalayas             # or: jobradar fetch hn
+jobradar update                      # fetch every source, refresh records, prune outdated ones
+jobradar fetch himalayas             # or fetch a single source: himalayas, hn
 jobradar report --top 20
 pytest
 ```
@@ -52,6 +53,10 @@ pytest
 - Standard library only at runtime (`urllib`, `sqlite3`, `tomllib`). Python 3.11+.
 - One adapter per source in `src/jobradar/sources/`, each returning `Job` records.
 - `db.py` upserts on `(source, source_id)`, so repeated fetches do not duplicate.
+- `update` runs every source, upserts, then prunes. A record is removed when its
+  source-stated expiry has passed (Himalayas `expiryDate`), or when it has not been
+  seen in any fetch for `--max-age` days (default 45). One failing source does not
+  stop the others. Old databases are migrated automatically.
 - `scoring.py` applies hard filters first, then the weighted keyword score.
 - Polite fetching: a descriptive `User-Agent`, small page caps, no logins, no
   evasion of any kind.

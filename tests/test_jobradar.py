@@ -1,4 +1,5 @@
 import json
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from jobradar import db
@@ -83,3 +84,46 @@ def test_db_upsert_is_idempotent(tmp_path):
     assert db.upsert(con, jobs) == (0, 3)
     back = db.all_jobs(con)
     assert len(back) == 3 and back[0].countries in (["India", "Brazil"], [], ["United States"])
+
+
+def test_himalayas_expiry_parsed():
+    assert himalayas_jobs()[0].expires_at.startswith("2025-12-06")
+    assert himalayas_jobs()[1].expires_at == ""
+
+
+def _backdate(con, source_id, days):
+    old = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
+    con.execute("UPDATE jobs SET last_seen=? WHERE source_id=?", (old, source_id))
+    con.commit()
+
+
+def test_prune_removes_expired_and_stale_but_keeps_fresh(tmp_path):
+    con = db.connect(str(tmp_path / "p.db"))
+    jobs = himalayas_jobs()  # g1 expires in the past (2025), g2/g3 have no expiry
+    db.upsert(con, jobs)
+    _backdate(con, "g2", 60)  # stale
+    expired, stale = db.prune(con, max_age_days=45)
+    assert (expired, stale) == (1, 1)
+    left = {j.source_id for j in db.all_jobs(con)}
+    assert left == {"g3"}
+
+
+def test_prune_keeps_unexpired(tmp_path):
+    con = db.connect(str(tmp_path / "q.db"))
+    jobs = himalayas_jobs()
+    jobs[0].expires_at = (datetime.now(timezone.utc) + timedelta(days=10)).isoformat()
+    db.upsert(con, jobs)
+    assert db.prune(con, max_age_days=45) == (0, 0)
+
+
+def test_old_database_is_migrated(tmp_path):
+    import sqlite3
+    p = str(tmp_path / "old.db")
+    raw = sqlite3.connect(p)
+    raw.execute("CREATE TABLE jobs (source TEXT NOT NULL, source_id TEXT NOT NULL, title TEXT, company TEXT, url TEXT,"
+                " description TEXT, location TEXT, remote INTEGER, countries TEXT, salary_min REAL, salary_max REAL,"
+                " salary_currency TEXT, salary_period TEXT, seniority TEXT, posted_at TEXT,"
+                " first_seen TEXT NOT NULL, last_seen TEXT NOT NULL, PRIMARY KEY (source, source_id))")
+    raw.commit(); raw.close()
+    con = db.connect(p)
+    assert db.upsert(con, himalayas_jobs()) == (3, 0)

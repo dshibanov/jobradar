@@ -17,11 +17,16 @@ PAGE_SIZE = 20  # documented maximum for the browse endpoint
 _PERIOD = {"annual": "annual", "monthly": "monthly", "weekly": "weekly", "hourly": "hourly", "fortnightly": "fortnightly"}
 
 
+def _iso(ts) -> str:
+    """Unix seconds to ISO 8601 (UTC), or empty string."""
+    if isinstance(ts, (int, float)):
+        return datetime.fromtimestamp(ts, tz=timezone.utc).isoformat()
+    return ""
+
+
 def parse(item: dict) -> Job:
-    pub = item.get("pubDate")
-    posted = ""
-    if isinstance(pub, (int, float)):
-        posted = datetime.fromtimestamp(pub, tz=timezone.utc).isoformat()
+    posted = _iso(item.get("pubDate"))
+    expires = _iso(item.get("expiryDate"))
     return Job(
         source="himalayas",
         source_id=str(item.get("guid") or item.get("applicationLink") or item.get("title")),
@@ -38,6 +43,7 @@ def parse(item: dict) -> Job:
         salary_period=_PERIOD.get((item.get("salaryPeriod") or "").lower(), ""),
         seniority=", ".join(item["seniority"]) if isinstance(item.get("seniority"), list) else (item.get("seniority") or ""),
         posted_at=posted,
+        expires_at=expires,
     )
 
 

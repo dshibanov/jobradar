@@ -20,3 +20,4 @@ class Job:
     salary_period: str = ""  # "annual", "monthly", ... or ""
     seniority: str = ""
     posted_at: str = ""  # ISO 8601 when known
+    expires_at: str = ""  # ISO 8601 when the source says the posting expires

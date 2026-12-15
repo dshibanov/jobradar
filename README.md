@@ -1,0 +1,65 @@
+# jobradar
+
+**A local job-search radar: pull postings from boards that offer an API, normalize them into one SQLite table, filter them on your side, and rank them with a transparent, hand-written scoring rule.**
+
+> **Status:** first scaffold. Two sources work (Himalayas, Hacker News "Who is hiring").
+> Everything runs locally. Nothing is scraped from sites that forbid it.
+
+## Why
+
+Job postings are inconsistent and often inflated, and reading hundreds of them
+by hand is slow. Instead of trusting any platform's ranking, jobradar:
+
+1. **Fetches** postings from sources with an official API or feed, on demand.
+2. **Standardizes** them into one schema, keeping the source link.
+3. **Filters** them with hard rules (remote, region, minimum salary, excluded words).
+4. **Scores** the rest with a weighted keyword rule you write, and prints a ranked
+   report with a one-line reason for each score.
+
+The scoring is deliberately plain: a config file with keyword weights and
+penalties, no hidden model. You can read why a posting got its score.
+
+## Sources
+
+| Source | Access | Status |
+|---|---|---|
+| [Himalayas](https://himalayas.app/docs/remote-jobs-api) | public JSON API, no key | implemented |
+| [Hacker News "Who is hiring"](https://hn.algolia.com/api) | public Algolia API, no key | implemented |
+| Jobicy, Remotive, RemoteOK, Arbeitnow, We Work Remotely, Working Nomads | public APIs/feeds | planned |
+| Greenhouse, Lever, Ashby (per company) | public job-board APIs | planned |
+
+Each source has its own terms. Typically they require a link back to the
+original posting and forbid passing jobs on to other boards. jobradar keeps the
+source URL on every record and is meant for **personal, local use only**. Do not
+republish the data. Check each source's current terms before adding or relying
+on it.
+
+## Quick start
+
+```bash
+python3 -m venv .venv && . .venv/bin/activate
+pip install -e ".[dev]"
+cp config.example.toml config.toml   # edit filters and weights
+jobradar fetch himalayas             # or: jobradar fetch hn
+jobradar report --top 20
+pytest
+```
+
+`config.toml` and the database are git-ignored, so your personal filters stay local.
+
+## Design
+
+- Standard library only at runtime (`urllib`, `sqlite3`, `tomllib`). Python 3.11+.
+- One adapter per source in `src/jobradar/sources/`, each returning `Job` records.
+- `db.py` upserts on `(source, source_id)`, so repeated fetches do not duplicate.
+- `scoring.py` applies hard filters first, then the weighted keyword score.
+- Polite fetching: a descriptive `User-Agent`, small page caps, no logins, no
+  evasion of any kind.
+
+## Limits
+
+- Free-text sources (Hacker News) need heuristics to extract fields. Expect noise.
+- Salaries are not converted between currencies. A minimum-salary filter only
+  applies when the posting's currency matches the config.
+- Keyword scoring cannot judge a posting's real requirements. It is a filter
+  that saves reading time, not a decision.

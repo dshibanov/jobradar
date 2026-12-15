@@ -1,0 +1,25 @@
+# Copy to config.toml (git-ignored) and edit.
+
+[filters]
+require_remote = true
+# Region you can work from. A job passes if it is worldwide or lists this country.
+country = "India"
+# Only applied when the posting's salary currency equals `currency` and period is annual.
+currency = "USD"
+min_salary = 0
+# Reject postings whose title contains any of these (case-insensitive).
+exclude_title = ["intern", "junior"]
+
+# Points added once per keyword found in title or description (case-insensitive).
+[weights]
+"reinforcement learning" = 5
+"bandit" = 4
+"optimization" = 3
+"decision" = 2
+"pytorch" = 2
+"python" = 1
+
+# Negative points for requirements you do not meet.
+[penalties]
+"security clearance" = -10
+"on-site" = -5

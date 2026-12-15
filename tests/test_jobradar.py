@@ -1,0 +1,85 @@
+import json
+from pathlib import Path
+
+from jobradar import db
+from jobradar.scoring import hard_filter, rank, score
+from jobradar.sources import himalayas, hn
+
+FIX = Path(__file__).parent / "fixtures"
+CFG = {
+    "filters": {"require_remote": True, "country": "India", "exclude_title": ["junior"], "currency": "USD", "min_salary": 0},
+    "weights": {"reinforcement learning": 5, "bandit": 4, "pytorch": 2},
+    "penalties": {"on-site": -5},
+}
+
+
+def himalayas_jobs():
+    page = json.loads((FIX / "himalayas_page.json").read_text())
+    return himalayas.fetch(max_pages=3, fetcher=lambda url: page)
+
+
+def test_himalayas_parse_fields():
+    jobs = himalayas_jobs()
+    assert len(jobs) == 3
+    j = jobs[0]
+    assert j.company == "Acme" and j.remote is True
+    assert j.countries == ["India", "Brazil"]
+    assert j.salary_min == 120000 and j.salary_period == "annual"
+    assert "bandit" in j.description and "<" not in j.description
+    assert j.url == "https://himalayas.app/apply/1"  # applicationLink is kept
+    assert j.seniority == "Senior"
+
+
+def test_himalayas_follows_cursor_and_stops():
+    calls = []
+
+    def fake(url):
+        calls.append(url)
+        return {"jobs": [{"title": "x", "guid": str(len(calls))}], "nextCursor": "c2" if len(calls) == 1 else None}
+
+    assert len(himalayas.fetch(max_pages=5, fetcher=fake)) == 2
+    assert len(calls) == 2 and "cursor=c2" in calls[1]
+
+
+def test_hn_parse():
+    tree = json.loads((FIX / "hn_thread.json").read_text())
+    jobs = hn.fetch(thread_id="1", fetcher=lambda url: tree)
+    assert [j.source_id for j in jobs] == ["101", "103"]  # deleted comment skipped
+    a = jobs[0]
+    assert a.company == "Acme" and a.remote is True
+    assert a.salary_min == 120000 and a.salary_max == 150000
+    assert a.url.endswith("item?id=101")
+
+
+def test_hard_filters_and_ranking():
+    jobs = himalayas_jobs()
+    assert hard_filter(jobs[1], CFG["filters"]) == "title contains 'junior'"
+    assert hard_filter(jobs[2], CFG["filters"]) == "not open to India"
+    ranked = rank(jobs, CFG)
+    assert [r.job.company for r in ranked] == ["Acme"]
+    assert ranked[0].score == 9  # reinforcement learning 5 + bandit 4
+    assert "bandit (+4)" in ranked[0].reasons
+
+
+def test_salary_filter_only_when_currency_matches():
+    j = himalayas_jobs()[0]
+    f = {"currency": "USD", "min_salary": 200000}
+    assert hard_filter(j, f) == "salary below 200000"
+    f["currency"] = "EUR"
+    assert hard_filter(j, f) is None
+
+
+def test_penalty_applies():
+    tree = json.loads((FIX / "hn_thread.json").read_text())
+    office = hn.fetch(thread_id="1", fetcher=lambda url: tree)[1]
+    r = score(office, {"filters": {}, "penalties": {"on-site": -5}})
+    assert r.score == -5
+
+
+def test_db_upsert_is_idempotent(tmp_path):
+    con = db.connect(str(tmp_path / "t.db"))
+    jobs = himalayas_jobs()
+    assert db.upsert(con, jobs) == (3, 0)
+    assert db.upsert(con, jobs) == (0, 3)
+    back = db.all_jobs(con)
+    assert len(back) == 3 and back[0].countries in (["India", "Brazil"], [], ["United States"])

@@ -1,0 +1,5 @@
+{"id":1,"children":[
+ {"id":101,"author":"a","created_at":"2026-12-01T10:00:00Z","text":"Acme | ML Engineer | REMOTE | $120k-$150k<p>We do reinforcement learning for logistics. Python, PyTorch."},
+ {"id":102,"author":null,"text":"[deleted]"},
+ {"id":103,"author":"b","created_at":"2026-12-01T11:00:00Z","text":"Beta | Office Manager | Berlin (on-site)<p>Run the office."}
+]}

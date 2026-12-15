@@ -1,0 +1,61 @@
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+from .models import Job
+
+_ANNUAL_FACTOR = {"annual": 1, "monthly": 12, "weekly": 52, "fortnightly": 26}
+
+
+@dataclass
+class Result:
+    job: Job
+    passed: bool
+    score: float = 0.0
+    reasons: list[str] = field(default_factory=list)
+
+
+def hard_filter(job: Job, f: dict) -> str | None:
+    """Return a rejection reason, or None if the job passes the hard filters."""
+    if f.get("require_remote", False) and job.remote is False:
+        return "not remote"
+    country = (f.get("country") or "").strip().lower()
+    if country and job.countries and country not in [c.lower() for c in job.countries]:
+        return f"not open to {f['country']}"
+    title = job.title.lower()
+    for bad in f.get("exclude_title", []):
+        if bad.lower() in title:
+            return f"title contains '{bad}'"
+    min_salary = f.get("min_salary", 0)
+    if (
+        min_salary
+        and job.salary_min
+        and job.salary_currency == f.get("currency", "USD")
+        and job.salary_period in _ANNUAL_FACTOR
+    ):
+        top = (job.salary_max or job.salary_min) * _ANNUAL_FACTOR[job.salary_period]
+        if top < min_salary:
+            return f"salary below {min_salary}"
+    return None
+
+
+def score(job: Job, cfg: dict) -> Result:
+    why = hard_filter(job, cfg.get("filters", {}))
+    if why:
+        return Result(job, False, 0.0, [why])
+    haystack = f"{job.title}\n{job.description}".lower()
+    total = 0.0
+    reasons = []
+    for table in ("weights", "penalties"):
+        for kw, w in cfg.get(table, {}).items():
+            if kw.lower() in haystack:
+                total += w
+                reasons.append(f"{kw} ({w:+g})")
+    if job.remote is None:
+        reasons.append("remote unknown")
+    return Result(job, True, total, reasons)
+
+
+def rank(jobs: list[Job], cfg: dict) -> list[Result]:
+    results = [score(j, cfg) for j in jobs]
+    return sorted((r for r in results if r.passed), key=lambda r: r.score, reverse=True)

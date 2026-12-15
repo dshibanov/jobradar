@@ -6,12 +6,15 @@ job's applicationLink, do not pass jobs on to other boards, drop expired jobs.
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import time
+from urllib.parse import quote
 
 from ..http import get_json
 from ..models import Job
 from ..textutil import html_to_text
 
 BASE = "https://himalayas.app/jobs/api"
+SEARCH = BASE + "/search"
 PAGE_SIZE = 20  # documented maximum for the browse endpoint
 
 _PERIOD = {"annual": "annual", "monthly": "monthly", "weekly": "weekly", "hourly": "hourly", "fortnightly": "fortnightly"}
@@ -60,3 +63,25 @@ def fetch(max_pages: int = 5, fetcher=get_json) -> list[Job]:
         if not cursor or not items:
             break
     return jobs
+
+
+def fetch_search(queries: list[str], country: str = "", max_pages: int = 5, fetcher=get_json, delay: float = 0.3) -> list[Job]:
+    """Run each query against the search endpoint (page=1..max_pages, newest first).
+
+    This reaches jobs far beyond the newest ~200 that `fetch` sees. Results are
+    de-duplicated across queries by guid.
+    """
+    seen: dict[str, Job] = {}
+    for q in queries:
+        for page in range(1, max_pages + 1):
+            url = f"{SEARCH}?q={quote(q)}&sort=recent&page={page}"
+            if country:
+                url += f"&country={quote(country)}"
+            items = fetcher(url).get("jobs") or []
+            time.sleep(delay)  # be polite to a free API
+            for i in items:
+                job = parse(i)
+                seen.setdefault(job.source_id, job)
+            if len(items) < PAGE_SIZE:
+                break
+    return list(seen.values())

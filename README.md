@@ -65,10 +65,19 @@ posting with the reasons for its score on the right.
 | `t` | sort by score or by date |
 | `r` | reload `config.toml` and rescore (tune weights and watch the ranking move) |
 | `u` | run `update` in the background |
+| `T` | cycle colour theme (21 built in; set `[ui] theme` to keep one) |
 | `q` | quit |
 
 Your marks are stored in a `status` table in the same SQLite file. `update` never
 prunes jobs marked interested or applied.
+
+## Coverage: does it take all jobs?
+
+- **Hacker News**: yes, every live posting in the latest "Who is hiring" thread.
+- **Himalayas**: no, by design. It lists ~125,000 jobs. `update` takes the newest ~200
+  plus everything the search endpoint returns for each query in `[fetch] queries`
+  (restricted to your country, newest first, `pages_per_query` x 20 per query). Your
+  keywords therefore decide what is pulled; the filters and weights decide the ranking.
 
 ## Design
 

@@ -43,14 +43,19 @@ def score(job: Job, cfg: dict) -> Result:
     why = hard_filter(job, cfg.get("filters", {}))
     if why:
         return Result(job, False, 0.0, [why])
-    haystack = f"{job.title}\n{job.description}".lower()
+    title = job.title.lower()
+    haystack = f"{title}\n{job.description}".lower()
+    bonus = float(cfg.get("title_bonus", 2))  # a keyword in the title counts this many times
     total = 0.0
     reasons = []
     for table in ("weights", "penalties"):
         for kw, w in cfg.get(table, {}).items():
-            if kw.lower() in haystack:
-                total += w
-                reasons.append(f"{kw} ({w:+g})")
+            k = kw.lower()
+            if k in haystack:
+                in_title = k in title and table == "weights"  # penalties are not amplified
+                pts = w * bonus if in_title else w
+                total += pts
+                reasons.append(f"{kw} ({pts:+g}{', title' if in_title else ''})")
     if job.remote is None:
         reasons.append("remote unknown")
     return Result(job, True, total, reasons)

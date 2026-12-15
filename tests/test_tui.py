@@ -121,3 +121,18 @@ def test_missing_config_does_not_crash(tmp_path):
             assert app.query_one("#jobs", DataTable).row_count == 5  # nothing filtered
 
     run(scenario())
+
+
+def test_theme_cycles_and_config_theme_applies(tmp_path):
+    dbp, cfg = make_env(tmp_path)
+    Path(cfg).write_text(Path(cfg).read_text() + '\n[ui]\ntheme = "nord"\n')
+
+    async def go():
+        app = JobRadar(dbp, cfg)
+        async with app.run_test(size=(120, 30)) as pilot:
+            await pilot.pause()
+            assert app.theme == "nord"
+            await pilot.press("T")
+            await pilot.pause()
+            assert app.theme != "nord"
+    asyncio.run(go())

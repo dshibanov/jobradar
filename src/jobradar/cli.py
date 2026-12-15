@@ -52,7 +52,8 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.cmd == "update":
         con.close()
-        failed = update_all(args.db, args.pages, args.max_age, prune=not args.no_prune)
+        cfg = load_config(args.config) if Path(args.config).exists() else {}
+        failed = update_all(args.db, args.pages, args.max_age, prune=not args.no_prune, config=cfg)
         return 1 if failed else 0
 
     if args.cmd == "tui":

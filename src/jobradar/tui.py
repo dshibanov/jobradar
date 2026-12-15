@@ -53,6 +53,7 @@ class JobRadar(App):
         Binding("t", "toggle_sort", "Sort"),
         Binding("r", "reload", "Rescore"),
         Binding("u", "update", "Update"),
+        Binding("T", "cycle_theme", "Theme"),
         Binding("q", "quit", "Quit"),
     ]
 
@@ -103,6 +104,12 @@ class JobRadar(App):
                 self.cfg = tomllib.load(fh)
         except tomllib.TOMLDecodeError as exc:
             return f"config error, keeping the previous one: {exc}"
+        theme = self.cfg.get("ui", {}).get("theme")
+        if theme and theme != self.theme:
+            if theme in self.available_themes:
+                self.theme = theme
+            else:
+                return f"unknown theme {theme!r}; press T to cycle through the available ones"
         return ""
 
     def reload_data(self) -> None:
@@ -239,6 +246,11 @@ class JobRadar(App):
         self.reload_data()
         self.notify("config reloaded, jobs rescored", timeout=2)
 
+    def action_cycle_theme(self) -> None:
+        names = sorted(self.available_themes)
+        self.theme = names[(names.index(self.theme) + 1) % len(names)]
+        self.notify(f"theme: {self.theme}  (set [ui] theme = \"{self.theme}\" in config.toml to keep it)", timeout=4)
+
     def action_update(self) -> None:
         if self.updating:
             self.notify("update already running")
@@ -251,7 +263,7 @@ class JobRadar(App):
     def run_update(self) -> None:
         lines: list[str] = []
         try:
-            failed = update_all(self.db_path, log=lines.append)
+            failed = update_all(self.db_path, log=lines.append, config=self.cfg)
         except Exception as exc:
             lines.append(f"update failed: {exc}")
             failed = 1

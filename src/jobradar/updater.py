@@ -6,12 +6,25 @@ from . import db
 from .sources import SOURCES
 
 
+def _fetch(name, mod, pages, config):
+    if name != "himalayas":
+        return mod.fetch()
+    fc = config.get("fetch", {})
+    queries = fc.get("queries") or []
+    jobs = mod.fetch(max_pages=pages)  # newest jobs, whatever they are
+    if queries:
+        country = fc.get("country", config.get("filters", {}).get("country", ""))
+        jobs += mod.fetch_search(queries, country=country, max_pages=fc.get("pages_per_query", 5))
+    return list({j.source_id: j for j in jobs}.values())
+
+
 def update_all(
     db_path: str,
     pages: int = 10,
     max_age: int = 45,
     prune: bool = True,
     log: Callable[[str], None] = print,
+    config: dict | None = None,
 ) -> int:
     """Fetch every source, upsert, optionally prune. Returns the number of failed sources.
 
@@ -22,7 +35,7 @@ def update_all(
     try:
         for name, mod in sorted(SOURCES.items()):
             try:
-                jobs = mod.fetch(max_pages=pages) if name == "himalayas" else mod.fetch()
+                jobs = _fetch(name, mod, pages, config or {})
             except Exception as exc:  # one broken source must not stop the others
                 log(f"{name}: FAILED ({exc})")
                 failed += 1

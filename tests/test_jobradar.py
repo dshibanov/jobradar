@@ -150,3 +150,45 @@ def test_set_status_validation_and_reset(tmp_path):
         assert False
     except ValueError:
         pass
+
+
+def test_himalayas_search_paginates_dedupes_and_sends_country():
+    import json
+    from jobradar.sources import himalayas
+    page = json.loads(Path(__file__).parent.joinpath("fixtures/himalayas_page.json").read_text())
+    full = {"jobs": page["jobs"] * 1}
+    calls = []
+
+    def fake(url):
+        calls.append(url)
+        return full
+
+    n = len(page["jobs"])
+    jobs = himalayas.fetch_search(["reinforcement learning", "bandit"], country="India", max_pages=3, fetcher=fake, delay=0)
+    assert all("country=India" in u and "sort=recent" in u for u in calls)
+    assert "q=reinforcement%20learning" in calls[0] and "page=1" in calls[0]
+    assert len(jobs) == n                      # same guids across queries collapse
+    assert len(calls) == 2 if n < himalayas.PAGE_SIZE else len(calls) >= 2
+
+
+def test_updater_uses_fetch_queries(monkeypatch, tmp_path):
+    from jobradar import updater
+    from jobradar.sources import himalayas, hn
+    seen = {}
+    monkeypatch.setattr(himalayas, "fetch", lambda max_pages=1: [])
+    monkeypatch.setattr(himalayas, "fetch_search", lambda q, country="", max_pages=5: seen.update(q=q, c=country, p=max_pages) or [])
+    monkeypatch.setattr(hn, "fetch", lambda **k: [])
+    cfg = {"fetch": {"queries": ["bandit"], "pages_per_query": 2}, "filters": {"country": "India"}}
+    updater.update_all(str(tmp_path / "x.db"), config=cfg, log=lambda m: None)
+    assert seen == {"q": ["bandit"], "c": "India", "p": 2}
+
+
+def test_title_match_counts_more_than_description_match():
+    from jobradar.models import Job
+    from jobradar.scoring import score
+    cfg = {"weights": {"bandit": 5}, "title_bonus": 2}
+    in_title = Job(source="x", source_id="1", title="Bandit Engineer", company="c", url="u", description="")
+    in_body = Job(source="x", source_id="2", title="Engineer", company="c", url="u", description="we use a bandit")
+    assert score(in_title, cfg).score == 10
+    assert score(in_body, cfg).score == 5
+    assert "title" in score(in_title, cfg).reasons[0]

@@ -127,3 +127,26 @@ def test_old_database_is_migrated(tmp_path):
     raw.commit(); raw.close()
     con = db.connect(p)
     assert db.upsert(con, himalayas_jobs()) == (3, 0)
+
+
+def test_prune_never_removes_interested_or_applied(tmp_path):
+    con = db.connect(str(tmp_path / "k.db"))
+    db.upsert(con, himalayas_jobs())  # g1 has a past expiry
+    db.set_status(con, "himalayas", "https://himalayas.app/companies/acme/jobs/ml", "applied")
+    assert db.prune(con, max_age_days=45) == (0, 0)
+    assert len(db.all_jobs(con)) == 3
+    db.set_status(con, "himalayas", "https://himalayas.app/companies/acme/jobs/ml", "hidden")
+    assert db.prune(con, max_age_days=45) == (1, 0)  # hidden jobs may be pruned
+
+
+def test_set_status_validation_and_reset(tmp_path):
+    con = db.connect(str(tmp_path / "s.db"))
+    db.set_status(con, "x", "1", "interested")
+    assert db.statuses(con) == {("x", "1"): "interested"}
+    db.set_status(con, "x", "1", "new")
+    assert db.statuses(con) == {}
+    try:
+        db.set_status(con, "x", "1", "bogus")
+        assert False
+    except ValueError:
+        pass

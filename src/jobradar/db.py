@@ -20,7 +20,17 @@ CREATE TABLE IF NOT EXISTS jobs (
   last_seen TEXT NOT NULL,
   PRIMARY KEY (source, source_id)
 );
+CREATE TABLE IF NOT EXISTS status (
+  source TEXT NOT NULL,
+  source_id TEXT NOT NULL,
+  status TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (source, source_id)
+);
 """
+
+STATUSES = ("new", "interested", "applied", "rejected", "hidden")
+KEEP = ("interested", "applied")  # never pruned: they are your own record
 
 
 def connect(path: str) -> sqlite3.Connection:
@@ -87,13 +97,33 @@ def prune(con: sqlite3.Connection, max_age_days: int = 45, now: datetime | None 
 
     expired: the source gave an expiry time and it has passed.
     stale: not seen in any fetch for max_age_days (the posting probably disappeared).
+    Jobs you marked interested or applied are never pruned.
     """
     now = now or datetime.now(timezone.utc)
+    keep = "AND NOT EXISTS (SELECT 1 FROM status s WHERE s.source=jobs.source AND s.source_id=jobs.source_id AND s.status IN ('interested','applied'))"
     expired = con.execute(
-        "DELETE FROM jobs WHERE expires_at IS NOT NULL AND expires_at != '' AND expires_at < ?",
+        "DELETE FROM jobs WHERE expires_at IS NOT NULL AND expires_at != '' AND expires_at < ? " + keep,
         (now.isoformat(),),
     ).rowcount
     cutoff = (now - timedelta(days=max_age_days)).isoformat()
-    stale = con.execute("DELETE FROM jobs WHERE last_seen < ?", (cutoff,)).rowcount
+    stale = con.execute("DELETE FROM jobs WHERE last_seen < ? " + keep, (cutoff,)).rowcount
     con.commit()
     return expired, stale
+
+
+def set_status(con: sqlite3.Connection, source: str, source_id: str, status: str) -> None:
+    if status not in STATUSES:
+        raise ValueError(f"unknown status: {status}")
+    if status == "new":
+        con.execute("DELETE FROM status WHERE source=? AND source_id=?", (source, source_id))
+    else:
+        con.execute(
+            "INSERT INTO status (source, source_id, status, updated_at) VALUES (?,?,?,?) "
+            "ON CONFLICT(source, source_id) DO UPDATE SET status=excluded.status, updated_at=excluded.updated_at",
+            (source, source_id, status, datetime.now(timezone.utc).isoformat()),
+        )
+    con.commit()
+
+
+def statuses(con: sqlite3.Connection) -> dict[tuple[str, str], str]:
+    return {(r["source"], r["source_id"]): r["status"] for r in con.execute("SELECT * FROM status")}

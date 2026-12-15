@@ -12,6 +12,7 @@ dependencies = []
 
 [project.optional-dependencies]
 dev = ["pytest"]
+tui = ["textual>=8.2,<9"]
 
 [project.scripts]
 jobradar = "jobradar.cli:main"

@@ -38,15 +38,37 @@ on it.
 
 ```bash
 python3 -m venv .venv && . .venv/bin/activate
-pip install -e ".[dev]"
+pip install -e ".[dev,tui]"      # tui = Textual, optional
 cp config.example.toml config.toml   # edit filters and weights
 jobradar update                      # fetch every source, refresh records, prune outdated ones
 jobradar fetch himalayas             # or fetch a single source: himalayas, hn
-jobradar report --top 20
+jobradar tui                         # interactive terminal interface
+jobradar report --top 20             # or a plain-text report
 pytest
 ```
 
 `config.toml` and the database are git-ignored, so your personal filters stay local.
+
+## Terminal interface (`jobradar tui`)
+
+A [Textual](https://textual.textualize.io) app: a ranked table on the left, the full
+posting with the reasons for its score on the right.
+
+| Key | Action |
+|---|---|
+| `/` | search title, company and text (Enter returns to the table) |
+| `i` `a` `x` `h` `n` | mark interested / applied / rejected / hidden / reset to new |
+| `o` | open the posting in your browser |
+| `s` | cycle source filter |
+| `+` `-` | raise or lower the minimum score |
+| `v` | show or hide rejected and hidden jobs |
+| `t` | sort by score or by date |
+| `r` | reload `config.toml` and rescore (tune weights and watch the ranking move) |
+| `u` | run `update` in the background |
+| `q` | quit |
+
+Your marks are stored in a `status` table in the same SQLite file. `update` never
+prunes jobs marked interested or applied.
 
 ## Design
 

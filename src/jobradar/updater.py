@@ -23,6 +23,9 @@ def fetch_source(con, name, pages, config, log=print) -> list | None:
         if fc.get("queries"):
             country = fc.get("country", config.get("filters", {}).get("country", ""))
             jobs += mod.fetch_search(fc["queries"], country=country, max_pages=fc.get("pages_per_query", 5))
+        if fc.get("deep_queries"):  # e.g. a company whose every opening you want
+            country = fc.get("country", config.get("filters", {}).get("country", ""))
+            jobs += mod.fetch_search(fc["deep_queries"], country=country, max_pages=fc.get("deep_pages", 50))
     else:
         jobs = mod.fetch()
     return list({j.source_id: j for j in jobs}.values())

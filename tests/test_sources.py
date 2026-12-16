@@ -79,3 +79,15 @@ def test_same_opening_on_two_boards_appears_once():
     a = Job(source="a", source_id="1", title="ML Engineer", company="Acme", url="u")
     b = Job(source="b", source_id="2", title="ML  engineer", company="ACME", url="v")
     assert len(rank([a, b], {})) == 1
+
+
+def test_deep_queries_get_their_own_page_limit(monkeypatch, tmp_path):
+    from jobradar.sources import himalayas
+    calls = []
+    monkeypatch.setattr(himalayas, "fetch", lambda max_pages=1: [])
+    monkeypatch.setattr(himalayas, "fetch_search",
+                        lambda q, country="", max_pages=5: calls.append((q, max_pages)) or [])
+    con = db.connect(str(tmp_path / "x.db"))
+    cfg = {"fetch": {"deep_queries": ["micro1"], "deep_pages": 40}}
+    updater.fetch_source(con, "himalayas", 1, cfg)
+    assert calls == [(["micro1"], 40)]

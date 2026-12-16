@@ -7,6 +7,8 @@ theme = "tokyo-night"   # press T in the TUI to cycle themes
 [fetch]
 country = "India"
 pages_per_query = 5     # 20 jobs per page
+deep_queries = []       # names whose every result you want, e.g. a company ("micro1")
+deep_pages = 50
 queries = ["reinforcement learning", "bandit", "optimization"]
 
 [filters]

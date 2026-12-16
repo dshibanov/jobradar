@@ -10,7 +10,7 @@ from textual.widgets import DataTable, Input  # noqa: E402
 
 from jobradar import db  # noqa: E402
 from jobradar.sources import himalayas, hn  # noqa: E402
-from jobradar.tui import JobRadar  # noqa: E402
+from jobradar.tui import DetailScreen, JobRadar  # noqa: E402
 
 FIX = Path(__file__).parent / "fixtures"
 CONFIG = """
@@ -105,8 +105,21 @@ def test_open_calls_browser_and_detail_shows_reasons(tmp_path, monkeypatch):
             await pilot.pause()
             await pilot.press("o")
             assert opened == ["https://himalayas.app/apply/1"]
-            detail = str(app.query_one("#detail").render())
+            await pilot.press("enter")
+            await pilot.pause()
+            assert isinstance(app.screen, DetailScreen)
+            detail = str(app.screen.query_one("#detail").render())
             assert "bandit (+4)" in detail and "Senior ML Engineer" in detail
+            await pilot.press("slash", "s", "u")  # list actions are off in the window
+            assert isinstance(app.screen, DetailScreen) and not app.updating
+            await pilot.press("h")  # hide from inside: the row goes, the window stays
+            assert "status hidden" in str(app.screen.query_one("#detail").render())
+            assert app.table.row_count == 2
+            await pilot.press("o")
+            assert opened[-1] == "https://himalayas.app/apply/1"  # still this job
+            await pilot.press("escape")
+            await pilot.pause()
+            assert not isinstance(app.screen, DetailScreen)
 
     run(scenario())
 
@@ -136,3 +149,21 @@ def test_theme_cycles_and_config_theme_applies(tmp_path):
             await pilot.pause()
             assert app.theme != "nord"
     asyncio.run(go())
+
+
+def test_summary_skips_boilerplate():
+    from jobradar.summary import summarize
+    text = ("Welcome to Acme, founded in 2001 and headquartered in Riyadh with great investors.\n"
+            "Position: Data Scientist\n"
+            "You will design bandit policies for courier dispatch and evaluate them offline.")
+    out = summarize(text, ["bandit"], limit=120)
+    assert out.startswith("You will design bandit") and "Welcome" not in out
+    assert summarize("", []) == ""
+
+
+def test_hourly_pay_is_not_shown_in_thousands():
+    from jobradar.models import Job
+    from jobradar.tui import money
+    j = Job(source="x", source_id="1", title="t", company="c", url="u",
+            salary_min=80, salary_max=120, salary_currency="USD", salary_period="hourly")
+    assert money(j) == "80-120 USD/h"

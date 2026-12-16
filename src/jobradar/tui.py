@@ -1,6 +1,7 @@
 """Terminal interface for jobradar (Textual). Run with: jobradar tui"""
 from __future__ import annotations
 
+import textwrap
 import tomllib
 import webbrowser
 from pathlib import Path
@@ -9,11 +10,13 @@ from rich.text import Text
 from textual import work
 from textual.app import App, ComposeResult
 from textual.binding import Binding
-from textual.containers import Horizontal, VerticalScroll
+from textual.containers import VerticalScroll
+from textual.screen import ModalScreen
 from textual.widgets import DataTable, Footer, Input, Static
 
 from . import db
 from .scoring import Result, rank
+from .summary import summarize
 from .updater import update_all
 
 STATUS_MARK = {"new": " ", "interested": "★", "applied": "✓", "rejected": "✗", "hidden": "–"}
@@ -24,18 +27,73 @@ DESC_LIMIT = 6000
 def money(job) -> str:
     if not job.salary_min:
         return ""
-    lo = f"{job.salary_min / 1000:.0f}"
-    hi = f"-{job.salary_max / 1000:.0f}" if job.salary_max and job.salary_max != job.salary_min else ""
+    # thousands for yearly-sized figures, plain numbers for hourly rates and the like
+    unit, k = (1000, "k") if job.salary_min >= 1000 else (1, "")
+    lo = f"{job.salary_min / unit:.0f}"
+    hi = f"-{job.salary_max / unit:.0f}" if job.salary_max and job.salary_max != job.salary_min else ""
     per = {"annual": "", "monthly": "/mo", "weekly": "/wk", "hourly": "/h"}.get(job.salary_period, "")
-    return f"{lo}{hi}k {job.salary_currency}{per}".strip()
+    return f"{lo}{hi}{k} {job.salary_currency}{per}".strip()
+
+
+def detail_text(res: Result, status: str) -> Text:
+    j = res.job
+    t = Text()
+    t.append(f"{j.title}\n", style="bold")
+    t.append(f"{j.company} · {j.source}\n", style="dim")
+    t.append(f"score {res.score:+.0f} · status {status}\n")
+    if res.reasons:
+        t.append("why: " + "; ".join(res.reasons) + "\n", style="green")
+    for label, val in (("salary", money(j)), ("location", j.location), ("seniority", j.seniority),
+                       ("posted", j.posted_at[:10]), ("expires", j.expires_at[:10])):
+        if val:
+            t.append(f"{label}: {val}\n")
+    t.append(f"{j.url}\n\n", style="underline blue")
+    t.append(j.description[:DESC_LIMIT] + ("\n…" if len(j.description) > DESC_LIMIT else ""))
+    return t
+
+
+class DetailScreen(ModalScreen):
+    """The full vacancy, in a window over the table."""
+
+    # A modal window does not get the app's key bindings, so the job keys are repeated here.
+    BINDINGS = [
+        Binding("escape", "dismiss", "Back"),
+        Binding("q", "dismiss", "Back", show=False),
+        Binding("i", "app.mark('interested')", "Interested"),
+        Binding("a", "app.mark('applied')", "Applied"),
+        Binding("x", "app.mark('rejected')", "Reject"),
+        Binding("h", "app.mark('hidden')", "Hide"),
+        Binding("n", "app.mark('new')", "Reset"),
+        Binding("o", "app.open_url", "Open in browser"),
+    ]
+    CSS = """
+    DetailScreen { align: center middle; }
+    #detail-wrap { width: 90%; height: 90%; border: round $primary; background: $surface; padding: 1 2; }
+    """
+
+    def __init__(self, res: Result, status: str) -> None:
+        super().__init__()
+        self.res = res
+        self.status = status
+
+    def compose(self) -> ComposeResult:
+        with VerticalScroll(id="detail-wrap"):
+            yield Static(detail_text(self.res, self.status), id="detail")
+        yield Footer()
+
+    def on_mount(self) -> None:
+        self.query_one("#detail-wrap").focus()
+
+    def show_status(self, status: str) -> None:
+        self.status = status
+        self.query_one("#detail", Static).update(detail_text(self.res, status))
 
 
 class JobRadar(App):
     TITLE = "jobradar"
     CSS = """
     #statusline { height: 1; padding: 0 1; background: $boost; color: $text-muted; }
-    #jobs { width: 62%; }
-    #detail-wrap { width: 38%; border-left: tall $primary; padding: 0 1; }
+    #jobs { height: 1fr; }
     """
     BINDINGS = [
         Binding("slash", "focus_search", "Search"),
@@ -72,21 +130,20 @@ class JobRadar(App):
         self.sort_by = "score"
         self.search_text = ""
         self.updating = False
+        self.summaries: dict[tuple[str, str], str] = {}
 
     # ---- layout ----
     def compose(self) -> ComposeResult:
         yield Input(placeholder="search title / company / text   (/ to focus, Enter to leave)", id="search")
         yield Static(id="statusline")
-        with Horizontal():
-            yield DataTable(id="jobs", cursor_type="row", zebra_stripes=True)
-            with VerticalScroll(id="detail-wrap"):
-                yield Static(id="detail")
+        yield DataTable(id="jobs", cursor_type="row", zebra_stripes=True)
         yield Footer()
 
     def on_mount(self) -> None:
-        table = self.query_one("#jobs", DataTable)
-        table.add_columns("Score", "St", "Title", "Company", "Src", "Salary")
-        table.focus()
+        # kept as attributes: the detail window is a separate screen
+        self.table = self.query_one("#jobs", DataTable)
+        self.statusline = self.query_one("#statusline", Static)
+        self.table.focus()
         self.reload_data()
 
     def on_unmount(self) -> None:
@@ -118,6 +175,7 @@ class JobRadar(App):
         self.source_names = ["all", *sorted({r.job.source for r in self.results})]
         self.source_idx = self.source_names.index(current) if current in self.source_names else 0
         self.statuses = db.statuses(self.con)
+        self.summaries = {}
         self.refresh_table()
         if warning:
             self.notify(warning, severity="warning", timeout=8)
@@ -140,66 +198,69 @@ class JobRadar(App):
                 return False
         return True
 
+    def summary_of(self, res: Result) -> str:
+        key = (res.job.source, res.job.source_id)
+        if key not in self.summaries:
+            self.summaries[key] = summarize(res.job.description, self.cfg.get("weights", {}), limit=220)
+        return self.summaries[key]
+
     def refresh_table(self) -> None:
-        table = self.query_one("#jobs", DataTable)
-        current = self.current()
+        table = self.table
+        current = self.selected()
         keep = (current.job.source, current.job.source_id) if current else None
         rows = [r for r in self.results if self.is_visible(r)]
         if self.sort_by == "date":
             rows.sort(key=lambda r: r.job.posted_at, reverse=True)
         self.shown = rows
-        table.clear()
+
+        cells = [
+            (f"{r.score:+.0f}", STATUS_MARK[self.status_of(r)], textwrap.shorten(r.job.title, 36, placeholder="…"),
+             r.job.company[:16], money(r.job), r.job.source)
+            for r in rows
+        ]
+        heads = ("Score", "St", "Title", "Company", "Salary", "Src")
+        widths = [max([len(h), *(len(c[i]) for c in cells)]) for i, h in enumerate(heads)]
+        # the description takes what is left of the screen (2 cells of padding per column)
+        desc_width = max(30, self.size.width - sum(widths) - 2 * (len(heads) + 1) - 2)
+
+        table.clear(columns=True)
+        for head, width in zip(heads, widths):
+            table.add_column(head, width=width)
+        table.add_column("Description", width=desc_width)
         cursor_row = 0
-        for i, r in enumerate(rows):
-            j = r.job
-            table.add_row(
-                f"{r.score:+.0f}", STATUS_MARK[self.status_of(r)], j.title[:60], j.company[:24], j.source, money(j),
-                key=str(i),
-            )
-            if keep == (j.source, j.source_id):
+        for i, (r, c) in enumerate(zip(rows, cells)):
+            desc = textwrap.wrap(self.summary_of(r), desc_width, max_lines=2, placeholder="…")
+            table.add_row(*(Text(v) for v in c), Text("\n".join(desc)), height=2, key=str(i))
+            if keep == (r.job.source, r.job.source_id):
                 cursor_row = i
         if rows:
             table.move_cursor(row=cursor_row)
-        self.query_one("#statusline", Static).update(
+        self.statusline.update(
             f"{len(rows)} shown / {len(self.results)} passed · source {self.source_names[self.source_idx]}"
             f" · min score {'any' if self.min_score == -999 else self.min_score}"
-            f" · sort {self.sort_by}{' · +hidden' if self.show_hidden else ''}"
+            f" · sort {self.sort_by}{' · +hidden' if self.show_hidden else ''} · Enter: details"
         )
-        self.show_detail()
 
-    def current(self) -> Result | None:
-        table = self.query_one("#jobs", DataTable)
-        if not self.shown or table.row_count == 0:
+    def selected(self) -> Result | None:
+        """The row under the cursor."""
+        if not self.shown or self.table.row_count == 0:
             return None
-        idx = table.cursor_row
+        idx = self.table.cursor_row
         return self.shown[idx] if 0 <= idx < len(self.shown) else None
 
-    def show_detail(self) -> None:
-        pane = self.query_one("#detail", Static)
-        res = self.current()
-        if res is None:
-            pane.update("No jobs match the current filters.")
-            return
-        j = res.job
-        t = Text()
-        t.append(f"{j.title}\n", style="bold")
-        t.append(f"{j.company} · {j.source}\n", style="dim")
-        t.append(f"score {res.score:+.0f} · status {self.status_of(res)}\n")
-        if res.reasons:
-            t.append("why: " + "; ".join(res.reasons) + "\n", style="green")
-        for label, val in (("salary", money(j)), ("location", j.location), ("seniority", j.seniority),
-                           ("posted", j.posted_at[:10]), ("expires", j.expires_at[:10])):
-            if val:
-                t.append(f"{label}: {val}\n")
-        t.append(f"{j.url}\n\n", style="underline blue")
-        body = j.description
-        t.append(body[:DESC_LIMIT] + ("\n…" if len(body) > DESC_LIMIT else ""))
-        pane.update(t)
-        self.query_one("#detail-wrap", VerticalScroll).scroll_home(animate=False)
+    def current(self) -> Result | None:
+        """The job that actions apply to: the open window's, else the selected row."""
+        return self.screen.res if isinstance(self.screen, DetailScreen) else self.selected()
 
     # ---- events ----
-    def on_data_table_row_highlighted(self, event: DataTable.RowHighlighted) -> None:
-        self.show_detail()
+    def on_data_table_row_selected(self, event: DataTable.RowSelected) -> None:
+        res = self.selected()
+        if res is not None:
+            self.push_screen(DetailScreen(res, self.status_of(res)))
+
+    def on_resize(self) -> None:
+        if hasattr(self, "table"):
+            self.call_after_refresh(self.refresh_table)
 
     def on_input_changed(self, event: Input.Changed) -> None:
         if event.input.id == "search":
@@ -207,7 +268,7 @@ class JobRadar(App):
             self.refresh_table()
 
     def on_input_submitted(self, event: Input.Submitted) -> None:
-        self.query_one("#jobs", DataTable).focus()
+        self.table.focus()
 
     # ---- actions ----
     def action_focus_search(self) -> None:
@@ -220,6 +281,8 @@ class JobRadar(App):
         db.set_status(self.con, res.job.source, res.job.source_id, status)
         self.statuses = db.statuses(self.con)
         self.refresh_table()
+        if isinstance(self.screen, DetailScreen):
+            self.screen.show_status(status)
         self.notify(f"{res.job.title[:40]}: {status}", timeout=2)
 
     def action_open_url(self) -> None:
@@ -273,7 +336,7 @@ class JobRadar(App):
 
     def finish_update(self, lines: list[str], failed: int) -> None:
         self.updating = False
-        self.reload_data()
+        self.reload_data()  # safe with a window open: the table is held by reference
         self.notify("\n".join(lines), severity="warning" if failed else "information", timeout=10)
 
 

@@ -58,8 +58,13 @@ pytest
 
 ## Terminal interface (`jobradar tui`)
 
-A [Textual](https://textual.textualize.io) app: a ranked table on the left, the full
-posting with the reasons for its score on the right.
+A [Textual](https://textual.textualize.io) app: a ranked, full-width table with a short
+description of each posting. **Enter** opens the full vacancy, with the reasons for its
+score, in a window over the table; **Esc** closes it. `i a x h n o` work in both places.
+
+The short description is picked from the posting's own text by simple rules (skip the
+"about us" boilerplate, prefer sentences about what you would do). No model is used, so
+it is sometimes off.
 
 | Key | Action |
 |---|---|

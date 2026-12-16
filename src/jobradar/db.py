@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import time
 from datetime import datetime, timedelta, timezone
 
 from .models import Job
@@ -127,3 +128,15 @@ def set_status(con: sqlite3.Connection, source: str, source_id: str, status: str
 
 def statuses(con: sqlite3.Connection) -> dict[tuple[str, str], str]:
     return {(r["source"], r["source_id"]): r["status"] for r in con.execute("SELECT * FROM status")}
+
+
+def hours_since_fetch(con, source: str) -> float:
+    """Hours since the last recorded fetch of a rate-limited source (inf if never)."""
+    con.execute("CREATE TABLE IF NOT EXISTS fetches (source TEXT PRIMARY KEY, at REAL NOT NULL)")
+    row = con.execute("SELECT at FROM fetches WHERE source = ?", (source,)).fetchone()
+    return (time.time() - row[0]) / 3600 if row else float("inf")
+
+
+def record_fetch(con, source: str) -> None:
+    con.execute("INSERT OR REPLACE INTO fetches (source, at) VALUES (?, ?)", (source, time.time()))
+    con.commit()

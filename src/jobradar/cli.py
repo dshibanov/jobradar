@@ -8,7 +8,7 @@ from pathlib import Path
 from . import db
 from .scoring import rank
 from .sources import SOURCES
-from .updater import update_all
+from .updater import fetch_source, update_all
 
 
 def load_config(path: str) -> dict:
@@ -44,8 +44,13 @@ def main(argv: list[str] | None = None) -> int:
     con = db.connect(args.db)
 
     if args.cmd == "fetch":
-        mod = SOURCES[args.source]
-        jobs = mod.fetch(max_pages=args.pages) if args.source == "himalayas" else mod.fetch(thread_id=args.thread)
+        cfg = load_config(args.config) if Path(args.config).exists() else {}
+        if args.source == "hn" and args.thread:
+            jobs = SOURCES["hn"].fetch(thread_id=args.thread)
+        else:
+            jobs = fetch_source(con, args.source, args.pages, cfg)
+        if jobs is None:
+            return 0
         new, upd = db.upsert(con, jobs)
         print(f"{args.source}: {len(jobs)} fetched, {new} new, {upd} updated")
         return 0

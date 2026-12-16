@@ -14,7 +14,6 @@ from textual.widgets import DataTable, Footer, Input, Static
 
 from . import db
 from .scoring import Result, rank
-from .sources import SOURCES
 from .updater import update_all
 
 STATUS_MARK = {"new": " ", "interested": "★", "applied": "✓", "rejected": "✗", "hidden": "–"}
@@ -66,7 +65,7 @@ class JobRadar(App):
         self.results: list[Result] = []
         self.statuses: dict[tuple[str, str], str] = {}
         self.shown: list[Result] = []
-        self.source_names = ["all", *sorted(SOURCES)]
+        self.source_names = ["all"]  # filled from the data
         self.source_idx = 0
         self.min_score = -999
         self.show_hidden = False
@@ -114,7 +113,10 @@ class JobRadar(App):
 
     def reload_data(self) -> None:
         warning = self.load_config()
+        current = self.source_names[self.source_idx]
         self.results = rank(db.all_jobs(self.con), self.cfg)
+        self.source_names = ["all", *sorted({r.job.source for r in self.results})]
+        self.source_idx = self.source_names.index(current) if current in self.source_names else 0
         self.statuses = db.statuses(self.con)
         self.refresh_table()
         if warning:

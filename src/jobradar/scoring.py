@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from .models import Job
+from .regions import open_to
 
 _ANNUAL_FACTOR = {"annual": 1, "monthly": 12, "weekly": 52, "fortnightly": 26}
 
@@ -20,7 +21,7 @@ def hard_filter(job: Job, f: dict) -> str | None:
     if f.get("require_remote", False) and job.remote is False:
         return "not remote"
     country = (f.get("country") or "").strip().lower()
-    if country and job.countries and country not in [c.lower() for c in job.countries]:
+    if country and not open_to(country, job.countries):
         return f"not open to {f['country']}"
     title = job.title.lower()
     for bad in f.get("exclude_title", []):
@@ -63,4 +64,17 @@ def score(job: Job, cfg: dict) -> Result:
 
 def rank(jobs: list[Job], cfg: dict) -> list[Result]:
     results = [score(j, cfg) for j in jobs]
-    return sorted((r for r in results if r.passed), key=lambda r: r.score, reverse=True)
+    ordered = sorted(
+        (r for r in results if r.passed),
+        key=lambda r: (-r.score, r.job.source, r.job.source_id),
+    )
+    # The same opening is often listed on several boards: keep one.
+    unique: dict[tuple[str, str], Result] = {}
+    for r in ordered:
+        key = (_norm(r.job.title), _norm(r.job.company))
+        unique.setdefault(key if all(key) else (r.job.source, r.job.source_id), r)
+    return list(unique.values())
+
+
+def _norm(text: str) -> str:
+    return "".join(ch for ch in text.lower() if ch.isalnum())

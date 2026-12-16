@@ -178,6 +178,7 @@ def test_updater_uses_fetch_queries(monkeypatch, tmp_path):
     monkeypatch.setattr(himalayas, "fetch", lambda max_pages=1: [])
     monkeypatch.setattr(himalayas, "fetch_search", lambda q, country="", max_pages=5: seen.update(q=q, c=country, p=max_pages) or [])
     monkeypatch.setattr(hn, "fetch", lambda **k: [])
+    monkeypatch.setattr(updater, "SOURCES", {"himalayas": himalayas, "hn": hn})
     cfg = {"fetch": {"queries": ["bandit"], "pages_per_query": 2}, "filters": {"country": "India"}}
     updater.update_all(str(tmp_path / "x.db"), config=cfg, log=lambda m: None)
     assert seen == {"q": ["bandit"], "c": "India", "p": 2}

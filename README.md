@@ -2,7 +2,7 @@
 
 **A local job-search radar: pull postings from boards that offer an API, normalize them into one SQLite table, filter them on your side, and rank them with a transparent, hand-written scoring rule.**
 
-> **Status:** first scaffold. Two sources work (Himalayas, Hacker News "Who is hiring").
+> **Status:** early. Seven job boards and three kinds of company job boards work.
 > Everything runs locally. Nothing is scraped from sites that forbid it.
 
 ## Why
@@ -23,10 +23,17 @@ penalties, no hidden model. You can read why a posting got its score.
 
 | Source | Access | Status |
 |---|---|---|
-| [Himalayas](https://himalayas.app/docs/remote-jobs-api) | public JSON API, no key | implemented |
-| [Hacker News "Who is hiring"](https://hn.algolia.com/api) | public Algolia API, no key | implemented |
-| Jobicy, Remotive, RemoteOK, Arbeitnow, We Work Remotely, Working Nomads | public APIs/feeds | planned |
-| Greenhouse, Lever, Ashby (per company) | public job-board APIs | planned |
+| [Himalayas](https://himalayas.app/docs/remote-jobs-api) | public JSON API | newest jobs plus your search queries |
+| [Hacker News "Who is hiring"](https://hn.algolia.com/api) | public Algolia API | whole latest thread |
+| [Jobicy](https://jobi.cy/apidocs) | public JSON API | newest 500 |
+| [Remotive](https://remotive.com/api-documentation) | public JSON API | fetched at most every 6 h (its terms: max 4 a day) |
+| [Remote OK](https://remoteok.com/api) | public JSON API | newest ~100 |
+| [We Work Remotely](https://weworkremotely.com/remote-jobs.rss) | public RSS | newest ~100 |
+| [Working Nomads](https://www.workingnomads.com/api/exposed_jobs/) | public JSON feed | what the feed returns |
+| Greenhouse, Lever, Ashby | public job-board APIs | companies listed in `[companies]` |
+
+The same opening found on several boards is shown once. Arbeitnow was left out: it is
+mostly German and mostly on-site.
 
 Each source has its own terms. Typically they require a link back to the
 original posting and forbid passing jobs on to other boards. jobradar keeps the
@@ -41,7 +48,7 @@ python3 -m venv .venv && . .venv/bin/activate
 pip install -e ".[dev,tui]"      # tui = Textual, optional
 cp config.example.toml config.toml   # edit filters and weights
 jobradar update                      # fetch every source, refresh records, prune outdated ones
-jobradar fetch himalayas             # or fetch a single source: himalayas, hn
+jobradar fetch himalayas             # or a single source, e.g. himalayas, jobicy, ashby
 jobradar tui                         # interactive terminal interface
 jobradar report --top 20             # or a plain-text report
 pytest

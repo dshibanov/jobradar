@@ -35,3 +35,10 @@ title_bonus = 2
 [penalties]
 "security clearance" = -10
 "on-site" = -5
+
+# Company job boards to watch: the name used in the board's URL, e.g.
+# job-boards.greenhouse.io/<name>, jobs.lever.co/<name>, jobs.ashbyhq.com/<name>
+[companies]
+greenhouse = ["gitlab"]
+ashby = ["supabase"]
+lever = []

@@ -15,6 +15,7 @@ from textual.screen import ModalScreen
 from textual.widgets import DataTable, Footer, Input, Static
 
 from . import db
+from .regions import open_to
 from .scoring import Result, rank
 from .summary import summarize
 from .updater import update_all
@@ -33,6 +34,16 @@ def money(job) -> str:
     hi = f"-{job.salary_max / unit:.0f}" if job.salary_max and job.salary_max != job.salary_min else ""
     per = {"annual": "", "monthly": "/mo", "weekly": "/wk", "hourly": "/h"}.get(job.salary_period, "")
     return f"{lo}{hi}{k} {job.salary_currency}{per}".strip()
+
+
+def country_label(job, mine: str = "") -> str:
+    """Where the posting is open to; "?" when it does not say."""
+    if job.countries:
+        names = sorted(job.countries, key=lambda c: not open_to(mine, [c]) if mine else False)
+        more = f" +{len(names) - 1}" if len(names) > 1 else ""
+        return textwrap.shorten(names[0], 14, placeholder="…") + more
+    loc = job.location.lower()
+    return "anywhere" if any(w in loc for w in ("anywhere", "worldwide", "global")) else "?"
 
 
 def detail_text(res: Result, status: str) -> Text:
@@ -213,12 +224,13 @@ class JobRadar(App):
             rows.sort(key=lambda r: r.job.posted_at, reverse=True)
         self.shown = rows
 
+        mine = self.cfg.get("filters", {}).get("country", "")
         cells = [
             (f"{r.score:+.0f}", STATUS_MARK[self.status_of(r)], textwrap.shorten(r.job.title, 36, placeholder="…"),
-             r.job.company[:16], money(r.job), r.job.source)
+             r.job.company[:16], country_label(r.job, mine), money(r.job), r.job.source)
             for r in rows
         ]
-        heads = ("Score", "St", "Title", "Company", "Salary", "Src")
+        heads = ("Score", "St", "Title", "Company", "Country", "Salary", "Src")
         widths = [max([len(h), *(len(c[i]) for c in cells)]) for i, h in enumerate(heads)]
         # the description takes what is left of the screen (2 cells of padding per column)
         desc_width = max(30, self.size.width - sum(widths) - 2 * (len(heads) + 1) - 2)

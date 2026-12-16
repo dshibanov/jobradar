@@ -167,3 +167,17 @@ def test_hourly_pay_is_not_shown_in_thousands():
     j = Job(source="x", source_id="1", title="t", company="c", url="u",
             salary_min=80, salary_max=120, salary_currency="USD", salary_period="hourly")
     assert money(j) == "80-120 USD/h"
+
+
+def test_country_label():
+    from jobradar.models import Job
+    from jobradar.tui import country_label
+
+    def job(countries, location=""):
+        return Job(source="x", source_id="1", title="t", company="c", url="u",
+                   countries=countries, location=location)
+
+    assert country_label(job(["Canada", "India", "Spain"]), "India") == "India +2"
+    assert country_label(job(["USA"]), "India") == "USA"
+    assert country_label(job([], "Worldwide"), "India") == "anywhere"
+    assert country_label(job([], "Acme | Engineer | REMOTE"), "India") == "?"

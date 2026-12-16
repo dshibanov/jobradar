@@ -62,6 +62,9 @@ A [Textual](https://textual.textualize.io) app: a ranked, full-width table with 
 description of each posting. **Enter** opens the full vacancy, with the reasons for its
 score, in a window over the table; **Esc** closes it. `i a x h n o` work in both places.
 
+The **Country** column shows where a posting is open to: your country first (`India +30`),
+`anywhere` if it says so, and `?` if it does not say.
+
 The short description is picked from the posting's own text by simple rules (skip the
 "about us" boilerplate, prefer sentences about what you would do). No model is used, so
 it is sometimes off.
